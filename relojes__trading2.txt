@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Panel de Trading Profesional</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<style>
+body{
+    margin:0;
+    font-family:Arial, Helvetica, sans-serif;
+    background:#0e1420;
+    color:#fff;
+}
+header{
+    display:flex;
+    flex-wrap:wrap;
+    justify-content:space-between;
+    align-items:center;
+    padding:12px 20px;
+    background:#121a2b;
+    box-shadow:0 4px 20px rgba(0,0,0,0.4);
+}
+h1{ font-size:18px; margin:0; }
+
+.controls{
+    display:flex;
+    gap:10px;
+    align-items:center;
+}
+select, button{
+    background:#1f2a44;
+    color:#fff;
+    border:none;
+    padding:6px 10px;
+    border-radius:6px;
+    cursor:pointer;
+}
+button:hover{ background:#2b3a5f; }
+
+#hora-local{
+    text-align:center;
+    font-size:13px;
+    color:#9aa7b2;
+    margin:8px 0;
+}
+
+.contenedor{
+    display:grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px,1fr));
+    gap:14px;
+    padding:14px;
+    max-width:1600px;
+    margin:auto;
+}
+
+.reloj{
+    background:#121a2b;
+    border-radius:14px;
+    padding:14px;
+    text-align:center;
+    box-shadow:0 8px 25px rgba(0,0,0,0.4);
+}
+
+.reloj h2{ margin:0; font-size:17px; }
+
+.tiempo{
+    font-size:32px;
+    font-weight:bold;
+    margin:8px 0;
+}
+
+.barra{
+    height:8px;
+    background:#1f2a44;
+    border-radius:8px;
+    overflow:hidden;
+}
+.barra div{
+    height:100%;
+    width:0%;
+    background:linear-gradient(90deg,#22c1c3,#7b61ff);
+}
+
+.info{ font-size:12px; color:#9aa7b2; margin-top:6px; }
+
+/* Mercados */
+.mercado{ border:2px solid #2a3555; }
+.abierto{
+    background:#0f2b1d;
+    border-color:#2cff9a;
+}
+.cerrado{
+    opacity:0.5;
+}
+
+.estado{ font-weight:bold; margin-top:6px; }
+.cuenta{ font-size:18px; margin-top:6px; }
+
+/* Kill Zones */
+.kill{
+    margin-top:8px;
+    padding:6px;
+    border-radius:8px;
+    font-size:13px;
+}
+.kill.london{ background:#2c1f44; }
+.kill.ny{ background:#44211f; }
+.kill.overlap{ background:#4b2b00; box-shadow:0 0 15px #ffb000; }
+</style>
+</head>
+
+<body>
+
+<header>
+  <h1>Panel de Trading Profesional</h1>
+  <div class="controls">
+    <select id="zona">
+      <option value="local">Hora Local</option>
+      <option value="utc">UTC</option>
+      <option value="broker">Hora Broker (NY)</option>
+    </select>
+    <button onclick="pantallaCompleta()">Pantalla completa</button>
+  </div>
+</header>
+
+<div id="hora-local"></div>
+
+<div class="contenedor">
+
+<!-- Velas -->
+<div class="reloj" data-seg="60"><h2>1 min</h2><div class="tiempo"></div><div class="barra"><div></div></div><div class="info"></div></div>
+<div class="reloj" data-seg="240"><h2>4 min</h2><div class="tiempo"></div><div class="barra"><div></div></div><div class="info"></div></div>
+<div class="reloj" data-seg="300"><h2>5 min</h2><div class="tiempo"></div><div class="barra"><div></div></div><div class="info"></div></div>
+<div class="reloj" data-seg="900"><h2>15 min</h2><div class="tiempo"></div><div class="barra"><div></div></div><div class="info"></div></div>
+<div class="reloj" data-seg="1800"><h2>30 min</h2><div class="tiempo"></div><div class="barra"><div></div></div><div class="info"></div></div>
+<div class="reloj" data-seg="3600"><h2>1 h</h2><div class="tiempo"></div><div class="barra"><div></div></div><div class="info"></div></div>
+<div class="reloj" data-seg="14400"><h2>4 h</h2><div class="tiempo"></div><div class="barra"><div></div></div><div class="info"></div></div>
+
+<!-- Londres -->
+<div class="reloj mercado" id="londres">
+  <h2>LONDRES</h2>
+  <div class="tiempo"></div>
+  <div class="estado"></div>
+  <div class="cuenta"></div>
+  <div class="kill"></div>
+</div>
+
+<!-- NY -->
+<div class="reloj mercado" id="ny">
+  <h2>NEW YORK</h2>
+  <div class="tiempo"></div>
+  <div class="estado"></div>
+  <div class="cuenta"></div>
+  <div class="kill"></div>
+</div>
+
+</div>
+
+<audio id="alarma">
+  <source src="https://actions.google.com/sounds/v1/alarms/beep_short.ogg">
+</audio>
+
+<script>
+let ultimaLondres=null, ultimaNY=null;
+
+function zonaActual(){
+  const z=document.getElementById("zona").value;
+  if(z==="utc") return "UTC";
+  if(z==="broker") return "America/New_York";
+  return Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+function ahoraZona(z){
+  return new Date(new Date().toLocaleString("en-US",{timeZone:z}));
+}
+
+function formato(ms){
+  const s=Math.max(0,Math.floor(ms/1000));
+  const h=Math.floor(s/3600);
+  const m=Math.floor((s%3600)/60);
+  const sec=s%60;
+  return `${h}:${m.toString().padStart(2,"0")}:${sec.toString().padStart(2,"0")}`;
+}
+
+function velas(){
+  const now=Date.now();
+  document.querySelectorAll("[data-seg]").forEach(r=>{
+    const p=r.dataset.seg*1000;
+    const rest=(p-(now%p))%p;
+    const s=Math.ceil(rest/1000);
+    r.querySelector(".tiempo").textContent=`${Math.floor(s/60)}:${(s%60).toString().padStart(2,"0")}`;
+    r.querySelector(".barra div").style.width=((p-rest)/p*100)+"%";
+    r.querySelector(".info").textContent="Cierre: "+new Date(now+rest).toLocaleTimeString();
+  });
+}
+
+function mercado(id,zona,ah,am,ch,cm,ref){
+  const el=document.getElementById(id);
+  const a=ahoraZona(zona);
+  el.querySelector(".tiempo").textContent=a.toLocaleTimeString();
+  const ap=new Date(a); ap.setHours(ah,am,0,0);
+  const ci=new Date(a); ci.setHours(ch,cm,0,0);
+  const abierto=a>=ap && a<ci;
+  el.className="reloj mercado "+(abierto?"abierto":"cerrado");
+  el.querySelector(".estado").textContent=abierto?"MERCADO ABIERTO":"MERCADO CERRADO";
+  el.querySelector(".cuenta").textContent=abierto?"Cierra en: "+formato(ci-a):"Abre en: "+formato(ap>a?ap-a:(ap.setDate(ap.getDate()+1),ap-a));
+
+  if(ref!==abierto){
+    document.getElementById("alarma").play();
+  }
+  return abierto;
+}
+
+function kills(lAb,nAb){
+  document.querySelectorAll(".kill").forEach(k=>k.textContent="");
+  if(lAb){
+    document.querySelector("#londres .kill").textContent="Kill Zone Londres";
+    document.querySelector("#londres .kill").className="kill london";
+  }
+  if(nAb){
+    document.querySelector("#ny .kill").textContent="Kill Zone New York";
+    document.querySelector("#ny .kill").className="kill ny";
+  }
+  if(lAb && nAb){
+    document.querySelector("#ny .kill").textContent="Kill Zone SOLAPADA";
+    document.querySelector("#ny .kill").className="kill overlap";
+  }
+}
+
+function loop(){
+  document.getElementById("hora-local").textContent="Hora panel: "+ahoraZona(zonaActual()).toLocaleTimeString();
+  velas();
+  const l=mercado("londres","Europe/London",8,0,17,0,ultimaLondres);
+  const n=mercado("ny","America/New_York",9,30,16,0,ultimaNY);
+  ultimaLondres=l; ultimaNY=n;
+  kills(l,n);
+}
+
+function pantallaCompleta(){
+  if(!document.fullscreenElement) document.documentElement.requestFullscreen();
+  else document.exitFullscreen();
+}
+
+setInterval(loop,200);
+loop();
+</script>
+
+</body>
+</html>
